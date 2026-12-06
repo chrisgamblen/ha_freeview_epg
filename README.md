@@ -39,6 +39,14 @@ entity: media_player.bravia_xr_77a95l
 title: TV guide
 initial_style: wide
 popup_card_all_views: true   # use it in every view of this dashboard, not just this one
+popup_styles:
+  # browser_mod's "wide" style sizes the content to 90vw. On phones 451-600px wide the
+  # dialog is full screen, so that leaves a gap on the right. Let it fill the width there.
+  - style: wide
+    styles: |-
+      @media (max-width: 600px) {
+        ha-dialog > .content, ha-adaptive-dialog > .content { width: auto !important; }
+      }
 card:
   type: vertical-stack
   cards:
