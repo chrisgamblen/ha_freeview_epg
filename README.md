@@ -31,13 +31,14 @@ Guide data comes from [freeview.co.uk](https://www.freeview.co.uk/tv-guide). Thi
 
 Use browser_mod's `custom:popup-card` to replace the TV's more-info dialog with the guide. Tapping the TV's mini-media-player card, or anything else that opens its more-info, then shows the guide on the device you tapped. It only appears on that device, and you keep all your shortcut buttons. The popup replaces the standard more-info, so put a mini-media-player with power and volume controls above the guide.
 
-Add this card to the same view as your mini-media-player card. popup-cards stay hidden on the dashboard itself.
+Add this card to any view of the dashboard that has your mini-media-player card. With `popup_card_all_views: true` it applies to every view, and popup-cards stay hidden on the dashboard itself.
 
 ```yaml
 type: custom:popup-card
 entity: media_player.bravia_xr_77a95l
 title: TV guide
 initial_style: wide
+popup_card_all_views: true   # use it in every view of this dashboard, not just this one
 card:
   type: vertical-stack
   cards:
