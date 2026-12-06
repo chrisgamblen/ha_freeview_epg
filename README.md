@@ -25,21 +25,35 @@ Guide data comes from [freeview.co.uk](https://www.freeview.co.uk/tv-guide). Thi
 
 ---
 
-## 📺 Example: popup from a mini-media-player shortcut
+## 📺 Opening the guide
+
+### Recommended: browser_mod more-info override
+
+Use browser_mod's `custom:popup-card` to replace the TV's more-info dialog with the guide. Tapping the TV's mini-media-player card, or anything else that opens its more-info, then shows the guide on the device you tapped. It only appears on that device, and you keep all your shortcut buttons. The popup replaces the standard more-info, so put a mini-media-player with power and volume controls above the guide.
+
+Add this card to the same view as your mini-media-player card. popup-cards stay hidden on the dashboard itself.
 
 ```yaml
-- icon: mdi:television-guide
-  type: service
-  id: browser_mod.popup
-  data:
-    title: TV guide
-    initial_style: wide
-    content:
-      type: custom:freeview-epg-card
+type: custom:popup-card
+entity: media_player.bravia_xr_77a95l
+title: TV guide
+initial_style: wide
+card:
+  type: vertical-stack
+  cards:
+    - type: custom:mini-media-player
+      entity: media_player.bravia_xr_77a95l
+      icon: mdi:television
+      source: icon
+      group: true
+      hide:
+        icon: true
+        prev: true
+        next: true
+    - type: custom:freeview-epg-card
       entity: media_player.bravia_xr_77a95l
       nid: 64304
-      hours_before: 1
-      hours_after: 6
+      height: 60vh
       channels:
         - name: BBC ONE EastHD
           logo: /local/images/tv-channels/bbc-one.png
@@ -59,7 +73,11 @@ Guide data comes from [freeview.co.uk](https://www.freeview.co.uk/tv-guide). Thi
           logo: /local/images/tv-channels/cbeebies.png
 ```
 
-**Caveat:** mini-media-player shortcuts can only make a normal service call. browser_mod treats that as a server call, so the popup opens on every registered browser_mod browser that has Home Assistant open, not only the one you tapped. If that matters, for example because of a wall tablet, add `browser_id: [<your phone's browser ID>]` under `data:`. You can find the ID under **Browser Mod** in the sidebar. Alternatively, open the popup from a separate `button-card` with `tap_action: action: fire-dom-event`, which only targets the current browser.
+The mini-media-player card's default `tap_action` is `more-info`, so you don't need to change it. If you've set a different `tap_action`, set it back to `action: more-info`.
+
+### Alternative: a shortcut button calling `browser_mod.popup`
+
+Under `shortcuts.buttons`, use `type: service`, `id: browser_mod.popup`, and `data: {title: TV guide, initial_style: wide, content: {type: custom:freeview-epg-card, ...}}`. A mini-media-player shortcut can only make a normal service call, which browser_mod runs as a server call. That means the popup opens on every registered browser that has Home Assistant open, unless you add `browser_id: [<this device's browser ID>]`.
 
 ## 🗺️ Region (`nid`)
 
