@@ -1,0 +1,27 @@
+# Publishes a release when the version in manifest.json has none yet. The same version is in __init__.py and the card.
+# The notes are the matching "## vX.Y.Z" section of CHANGELOG.md.
+name: Release
+on:
+  push:
+    branches: [main]
+    paths: ["custom_components/freeview_epg/**", CHANGELOG.md, .github/workflows/release.yml]
+  workflow_dispatch:
+permissions:
+  contents: write
+jobs:
+  release:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          version="v$(jq -r .version custom_components/freeview_epg/manifest.json)"
+          for f in custom_components/freeview_epg/__init__.py custom_components/freeview_epg/frontend/freeview-epg-card.js; do
+            grep -q "VERSION = \"${version#v}\"" "$f" || { echo "$f has a different version"; exit 1; }
+          done
+          if [ "$version" = v ]; then echo "No version found"; exit 1; fi
+          if gh release view "$version" >/dev/null 2>&1; then echo "$version is already released"; exit 0; fi
+          awk -v h="## $version" '$0 == h {on = 1; next} /^## / {on = 0} on' CHANGELOG.md > notes.md
+          if ! grep -q '[^[:space:]]' notes.md; then echo "No CHANGELOG section for $version"; exit 1; fi
+          gh release create "$version" --target "$GITHUB_SHA" --title "$version" --notes-file notes.md
