@@ -14,7 +14,7 @@
  *     tint: false                          # optional: show this logo as it is
  */
 
-const VERSION = "1.1.2";
+const VERSION = "1.1.3";
 const MIN = 60;
 const EASE = "cubic-bezier(0.2, 0, 0, 1)";
 
@@ -418,7 +418,14 @@ class FreeviewEpgCard extends HTMLElement {
         el.classList.toggle("live", live);
         el.classList.toggle("past", ev.end <= now);
         el.classList.toggle("playing", live && this._isWatching(key, watching));
-        if (live) el.querySelector(".bar").style.transform = `scaleX(${(now - ev.start) / (ev.end - ev.start)})`;
+        if (live) {
+          // Fill up to the now line. Measured on the tile as drawn, which is cut off at the guide's
+          // left edge for programmes that began earlier, so the bar meets the line on every row.
+          const left = Math.max(0, this._x(ev.start));
+          const width = Math.max(1, this._x(ev.end) - left - 3);
+          const f = Math.min(1, Math.max(0, (this._x(now) - left) / width));
+          el.querySelector(".bar").style.transform = `scaleX(${f})`;
+        }
       });
     });
   }

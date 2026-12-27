@@ -1,5 +1,9 @@
 # Changelog
 
+## v1.1.3
+
+- **Progress meets the now line**: on programmes that began before the guide's left edge, the progress bar now ends at the now line, as it does on every other row
+
 ## v1.1.2
 
 - **No more overlaps**: very short programmes no longer spill a few pixels over the next one
