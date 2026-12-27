@@ -1,5 +1,9 @@
 # Changelog
 
+## v1.1.2
+
+- **No more overlaps**: very short programmes no longer spill a few pixels over the next one
+
 ## v1.1.1
 
 - **Fewer lines**: programmes no longer have outlines. Coming up has a faint fill and on now a lighter one, so only what you're watching and what you've tapped are outlined

@@ -14,7 +14,7 @@
  *     tint: false                          # optional: show this logo as it is
  */
 
-const VERSION = "1.1.1";
+const VERSION = "1.1.2";
 const MIN = 60;
 const EASE = "cubic-bezier(0.2, 0, 0, 1)";
 
@@ -206,6 +206,8 @@ class FreeviewEpgCard extends HTMLElement {
           white-space: nowrap; overflow: hidden; text-overflow: ellipsis; font-variant-numeric: tabular-nums; }
         .prog.narrow { padding: 6px; }
         .prog.narrow .s { display: none; }
+        /* Padding would push a very short programme wider than its slot, over the next one. */
+        .prog.tiny { padding: 0; }
         .prog.tiny .lbl { display: none; }
         .bar { position: absolute; left: 0; right: 0; bottom: 0; height: 2px; background: var(--primary-color);
           transform-origin: left; transform: scaleX(0); }
@@ -377,7 +379,7 @@ class FreeviewEpgCard extends HTMLElement {
           const w = this._x(ev.end) - left;
           if (w <= 0) return "";
           const sub = cleanSub(ev);
-          return `<div class="prog${w < 30 ? " tiny" : w < 90 ? " narrow" : ""}" data-i="${i}" style="left:${left}px;width:${w - 3}px">
+          return `<div class="prog${w < 30 ? " tiny" : w < 90 ? " narrow" : ""}" data-i="${i}" style="left:${left}px;width:${Math.max(1, w - 3)}px">
               <div class="lbl"><div class="t">${esc(ev.title)}</div>
               <div class="s">${esc(this._fmt(ev.start))}${sub ? " \u00b7 " + esc(sub) : ""}</div></div>
               <div class="bar"></div></div>`;
