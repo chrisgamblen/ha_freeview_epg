@@ -1,5 +1,9 @@
 # Changelog
 
+## v1.1.7
+
+- **Same green as the Roborock popup**: the Watch button now uses the theme's success colour as it is, matching the Roborock popup's Clean button
+
 ## v1.1.6
 
 - **Green Watch button**: "Watch now" and "Go to channel" are green, the colour for buttons that start something, as on the Roborock card

@@ -14,7 +14,7 @@
  *     tint: false                          # optional: show this logo as it is
  */
 
-const VERSION = "1.1.6";
+const VERSION = "1.1.7";
 const MIN = 60;
 const EASE = "cubic-bezier(0.2, 0, 0, 1)";
 
@@ -246,7 +246,7 @@ class FreeviewEpgCard extends HTMLElement {
         .btn ha-icon { --mdc-icon-size: 15px; }
         /* Green marks the button that starts something (here: switching the TV), as on the Roborock popup.
            The words stay in the text colour. */
-        .btn.go { --epg-go: color-mix(in srgb, var(--success-color, #4caf50) 70%, var(--secondary-text-color));
+        .btn.go { --epg-go: var(--success-color, #34d399);
           border-color: color-mix(in srgb, var(--epg-go) 55%, transparent);
           background: color-mix(in srgb, var(--epg-go) 12%, transparent); }
         .ok { animation: ok 0.48s ease-out; }
