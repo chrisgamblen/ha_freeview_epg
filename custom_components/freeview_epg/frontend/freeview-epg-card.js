@@ -14,7 +14,7 @@
  *     tint: false                          # optional: show this logo as it is
  */
 
-const VERSION = "1.1.0";
+const VERSION = "1.1.1";
 const MIN = 60;
 const EASE = "cubic-bezier(0.2, 0, 0, 1)";
 
@@ -187,14 +187,16 @@ class FreeviewEpgCard extends HTMLElement {
           -webkit-mask: var(--ico) center / contain no-repeat; mask: var(--ico) center / contain no-repeat; }
         .chan span { position: relative; font-size: var(--card-secondary-font-size, 12px); font-weight: 500; text-align: center;
           line-height: 1.2; color: var(--primary-text-color); overflow: hidden; }
-        /* Three steps through time: past sinks into the card, on now lifts out, upcoming is an outline.
-           Primary is kept for what the TV is playing and what you've tapped. */
+        /* Three steps through time, by fill alone: past sinks into the card, upcoming is a faint lift,
+           on now lifts further and has its progress bar. Only what the TV is playing and what you've
+           tapped get an outline, in the primary colour. */
         .prog { position: absolute; top: 4px; bottom: 4px; box-sizing: border-box; padding: 6px 10px;
-          border-radius: 10px; overflow: clip; cursor: pointer; background: transparent;
-          border: 1px solid var(--divider-color); color: var(--primary-text-color); }
-        .prog.past { background: color-mix(in srgb, #000 22%, transparent); border-color: transparent; }
+          border-radius: 10px; overflow: clip; cursor: pointer;
+          background: color-mix(in srgb, var(--primary-text-color) 4%, transparent);
+          border: 1px solid transparent; color: var(--primary-text-color); }
+        .prog.past { background: color-mix(in srgb, #000 22%, transparent); }
         .prog.past .t, .prog.past .s { color: var(--secondary-text-color); }
-        .prog.live { background: color-mix(in srgb, var(--primary-text-color) 10%, transparent); }
+        .prog.live { background: color-mix(in srgb, var(--primary-text-color) 11%, transparent); }
         .prog.playing, .prog.selected { background: var(--epg-on); border-color: var(--epg-on-line); }
         /* The label sticks just right of the channel column, so a programme that began off screen still shows its name. */
         .lbl { position: sticky; left: calc(var(--epg-chan) + 10px); display: inline-block; max-width: 100%; vertical-align: top; }
@@ -204,6 +206,7 @@ class FreeviewEpgCard extends HTMLElement {
           white-space: nowrap; overflow: hidden; text-overflow: ellipsis; font-variant-numeric: tabular-nums; }
         .prog.narrow { padding: 6px; }
         .prog.narrow .s { display: none; }
+        .prog.tiny .lbl { display: none; }
         .bar { position: absolute; left: 0; right: 0; bottom: 0; height: 2px; background: var(--primary-color);
           transform-origin: left; transform: scaleX(0); }
         .prog:not(.live) .bar { display: none; }
@@ -374,7 +377,7 @@ class FreeviewEpgCard extends HTMLElement {
           const w = this._x(ev.end) - left;
           if (w <= 0) return "";
           const sub = cleanSub(ev);
-          return `<div class="prog${w < 90 ? " narrow" : ""}" data-i="${i}" style="left:${left}px;width:${w - 3}px">
+          return `<div class="prog${w < 30 ? " tiny" : w < 90 ? " narrow" : ""}" data-i="${i}" style="left:${left}px;width:${w - 3}px">
               <div class="lbl"><div class="t">${esc(ev.title)}</div>
               <div class="s">${esc(this._fmt(ev.start))}${sub ? " \u00b7 " + esc(sub) : ""}</div></div>
               <div class="bar"></div></div>`;

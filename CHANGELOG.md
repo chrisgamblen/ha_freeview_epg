@@ -1,5 +1,10 @@
 # Changelog
 
+## v1.1.1
+
+- **Fewer lines**: programmes no longer have outlines. Coming up has a faint fill and on now a lighter one, so only what you're watching and what you've tapped are outlined
+- **Tidier slivers**: programmes too narrow to read, such as short fillers, no longer show a cut-off letter
+
 ## v1.1.0
 
 The guide now follows the house design standard, opens instantly, and keeps working when Freeview doesn't.

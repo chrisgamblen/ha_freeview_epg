@@ -3,7 +3,7 @@
 A scrollable UK Freeview TV guide card for your dashboard. It opens at the current time and lets you tap a channel to switch your TV to it.
 
 - **Card** (`custom:freeview-epg-card`): a grid of channels against time that opens scrolled to now. It uses your theme's colours throughout.
-  - Finished programmes sit back in a darker shade, what's on now has a light fill and a progress bar, and what's coming up is outlined.
+  - Finished programmes sit back in a darker shade, what's coming up has a faint fill, and what's on now has a lighter fill and a progress bar. Only the channel you're watching and the programme you've tapped are outlined.
   - The channel your TV is on is marked in the theme's primary colour.
   - Tap a channel logo to switch the TV to it.
   - Tap a programme to see its description and times, then tap **Watch now** or **Go to channel** to switch.
