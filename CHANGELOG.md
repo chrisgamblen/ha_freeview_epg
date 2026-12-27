@@ -1,5 +1,20 @@
 # Changelog
 
+## v1.1.0
+
+The guide now follows the house design standard, opens instantly, and keeps working when Freeview doesn't.
+
+- **Opens instantly**: Home Assistant keeps today's and tomorrow's guide in the background and saves it to disk, so it survives restarts and Freeview outages
+- **Region set for you**: the integration suggests your region from Home Assistant's location, and you can change it by postcode. A card's `nid` is now optional
+- **Programme descriptions**: tap a programme to read what it's about
+- **Clearer at a glance**: finished programmes recede, what's on now has a light fill and progress bar, what's coming up is outlined, and the channel you're watching is marked in the primary colour
+- **Theme colours throughout**: the now line uses the primary colour in place of red, and text sizes follow your theme
+- **Tinted logos**: white channel logos take the theme's text colour. Set `tint: false` on a channel to keep its logo as it is
+- **Smoother**: the grid updates in place without jumping, the detail panel glides open, and taps flash to confirm the TV changed channel
+- **Status sensor and repairs**: a Freeview EPG sensor shows when the guide last updated, and a repair notice appears if Freeview fails for over a day
+- **Websocket API**: cards read the guide over Home Assistant's websocket. The old REST address still works
+- Removed: programme images (Freeview mostly sends channel idents) and the `show_past` option
+
 ## v1.0.0
 
 First release of a Freeview TV guide for Home Assistant.

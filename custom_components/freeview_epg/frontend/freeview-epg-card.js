@@ -1,24 +1,26 @@
 /*
  * Freeview EPG card for Home Assistant
  * A horizontally scrolling TV guide that opens at "now".
- * Data comes from the freeview_epg custom integration (GET /api/freeview_epg).
+ * Data comes from the freeview_epg integration (websocket freeview_epg/guide,
+ * falling back to GET /api/freeview_epg on older versions).
  *
  * type: custom:freeview-epg-card
- * entity: media_player.bravia_xr_77a95l   # optional: highlights current channel, tap to switch
- * nid: 64304                               # Freeview region (network id)
+ * entity: media_player.bravia_xr_77a95l   # optional: marks what you're watching, tap to switch
+ * nid: 64304                               # optional: Freeview region, defaults to the integration's
  * channels:                                # optional: omit to show every channel
  *   - name: BBC ONE EastHD                 # channel title exactly as Freeview lists it
- *     logo: /local/images/tv-channels/bbc-one.png
+ *     logo: /local/images/tv-channels/bbc-one.png   # white logos are tinted with the text colour
  *     media_content_id: BBC ONE EastHD     # optional, defaults to name
+ *     tint: false                          # optional: show this logo as it is
  */
 
-const VERSION = "1.0.0";
+const VERSION = "1.1.0";
 const MIN = 60;
+const EASE = "cubic-bezier(0.2, 0, 0, 1)";
 
 class FreeviewEpgCard extends HTMLElement {
   setConfig(config) {
     this._config = {
-      nid: 64304,
       hours_before: 1,
       hours_after: 6,
       px_per_minute: 4,
@@ -27,31 +29,25 @@ class FreeviewEpgCard extends HTMLElement {
       height: null,
       refresh_minutes: 15,
       media_content_type: "channel",
-      show_past: true,
       ...config,
     };
-    this._channels = (config.channels || []).map((c) =>
-      typeof c === "string" ? { name: c } : { ...c }
-    );
+    this._channels = (config.channels || []).map((c) => (typeof c === "string" ? { name: c } : { ...c }));
     this._data = null;
-    this._error = null;
+    this._origin = null;
+    this._rows = new Map();
     this._selected = null;
     if (!this.shadowRoot) this.attachShadow({ mode: "open" });
     this._renderShell();
-    if (this._connected) {
-      this._startTimers();
-      this._observe();
-    }
-    if (this._hass) this._load();
+    if (this._connected) this._start();
   }
 
   set hass(hass) {
     const first = !this._hass;
     this._hass = hass;
-    if (first && this._config) this._load();
-    const watching = this._watchingKey();
-    if (watching !== this._lastWatching) {
-      this._lastWatching = watching;
+    if (first && this._config && this._connected) this._load();
+    const key = this._watchingKey();
+    if (key !== this._lastWatching) {
+      this._lastWatching = key;
       this._markWatching();
     }
   }
@@ -61,171 +57,219 @@ class FreeviewEpgCard extends HTMLElement {
   }
 
   static getStubConfig() {
-    return { nid: 64304, channels: ["BBC ONE EastHD", "BBC TWO HD", "ITV1 HD", "Channel 4 HD", "5 HD"] };
+    return { channels: ["BBC ONE HD", "BBC TWO HD", "ITV1 HD", "Channel 4 HD", "5 HD"] };
   }
 
   connectedCallback() {
     this._connected = true;
-    if (!this._config) return;
-    this._startTimers();
-    this._observe();
-    if (this._hass && !this._data) this._load();
-  }
-
-  _startTimers() {
-    clearInterval(this._tick);
-    clearInterval(this._refresh);
-    this._tick = setInterval(() => this._updateNow(), 30 * 1000);
-    this._refresh = setInterval(() => this._load(), this._config.refresh_minutes * 60 * 1000);
-  }
-
-  _observe() {
-    // Popups animate in, so wait until we actually have a width before scrolling to now.
-    if (this._ro) this._ro.disconnect();
-    if (!this._scrollEl || !window.ResizeObserver) return;
-    this._ro = new ResizeObserver(() => {
-      if (this._scrollEl.clientWidth > 0 && !this._scrolled && this._data) this._scrollToNow();
-    });
-    this._ro.observe(this._scrollEl);
+    if (this._config) this._start();
   }
 
   disconnectedCallback() {
     this._connected = false;
     clearInterval(this._tick);
     clearInterval(this._refresh);
+    clearTimeout(this._loadingTimer);
     if (this._ro) this._ro.disconnect();
     this._ro = null;
     this._scrolled = false;
+  }
+
+  _start() {
+    clearInterval(this._tick);
+    clearInterval(this._refresh);
+    this._tick = setInterval(() => this._updateNow(), 30 * 1000);
+    this._refresh = setInterval(() => this._load(), this._config.refresh_minutes * 60 * 1000);
+    if (this._ro) this._ro.disconnect();
+    // A popup scales in as it opens, so wait for a real width before scrolling to now.
+    this._ro = new ResizeObserver(() => {
+      if (!this._scrolled && this._data && this._scrollEl.clientWidth > 0) this._scrollToNow();
+    });
+    this._ro.observe(this._scrollEl);
+    if (this._hass && !this._data) this._load();
   }
 
   /* ---------- data ---------- */
 
   _window() {
     const now = Date.now() / 1000;
-    const halfHour = 30 * MIN;
-    const start = Math.floor((now - this._config.hours_before * 3600) / halfHour) * halfHour;
-    const end = Math.ceil((now + this._config.hours_after * 3600) / halfHour) * halfHour;
-    return { start, end };
+    const half = 30 * MIN;
+    // Positions are measured from a fixed origin, so later loads never move tiles that are already drawn.
+    if (!this._origin) this._origin = Math.floor((now - this._config.hours_before * 3600) / half) * half;
+    const end = Math.ceil((now + this._config.hours_after * 3600) / half) * half;
+    return { start: this._origin, end };
+  }
+
+  async _fetch(start, end) {
+    const channels = this._channels.map((c) => c.name);
+    const msg = { type: "freeview_epg/guide", start, end };
+    if (this._config.nid) msg.nid = Number(this._config.nid);
+    if (channels.length) msg.channels = channels;
+    try {
+      return await this._hass.callWS(msg);
+    } catch (err) {
+      if (err?.code !== "unknown_command") throw err;
+      const p = new URLSearchParams({ start, end });
+      if (msg.nid) p.set("nid", msg.nid);
+      channels.forEach((c) => p.append("channel", c));
+      return this._hass.callApi("GET", `freeview_epg?${p}`);
+    }
   }
 
   async _load() {
     if (!this._hass || this._loading) return;
     this._loading = true;
     const { start, end } = this._window();
-    const params = new URLSearchParams({ nid: this._config.nid, start, end });
-    this._channels.forEach((c) => params.append("channel", c.name));
+    clearTimeout(this._loadingTimer);
+    if (!this._data) this._loadingTimer = setTimeout(() => this._setNote("Loading\u2026"), 500);
     try {
-      const data = await this._hass.callApi("GET", `freeview_epg?${params}`);
-      const changedWindow = !this._data || this._data.start !== data.start;
-      this._data = data;
+      const data = await this._fetch(start, end);
+      this._data = { ...data, start };
       this._error = null;
-      this._renderGrid(changedWindow);
+      this._patch();
     } catch (err) {
       this._error =
-        err && err.status_code === 404
-          ? "The freeview_epg integration isn't loaded. Add `freeview_epg:` to configuration.yaml and restart."
-          : `Couldn't load the guide: ${(err && (err.body?.message || err.message)) || err}`;
-      this._renderGrid(true);
+        err?.status_code === 404 || err?.code === "unknown_command" || err?.code === "not_set_up"
+          ? "The Freeview EPG integration isn't set up. Add it under Settings \u203a Devices & services."
+          : `Couldn't load the guide: ${err?.message || err?.body?.message || err}`;
+      this._setNote(this._error);
     } finally {
+      clearTimeout(this._loadingTimer);
       this._loading = false;
     }
   }
 
   _channelConfig(title) {
-    const t = title.toLowerCase();
+    const t = String(title).toLowerCase();
     return this._channels.find((c) => c.name.toLowerCase() === t) || { name: title };
   }
 
   _watchingKey() {
     const ent = this._config?.entity && this._hass?.states[this._config.entity];
-    if (!ent || ent.state === "off") return null;
-    return (ent.attributes.media_channel || "").toLowerCase() || null;
+    if (!ent || ent.state === "off" || ent.state === "unavailable") return null;
+    return String(ent.attributes.media_channel || "").toLowerCase() || null;
   }
 
-  /* ---------- rendering ---------- */
+  /* ---------- layout ---------- */
 
   _renderShell() {
     const c = this._config;
     this.shadowRoot.innerHTML = `
       <style>
-        :host { display: block; --epg-px: ${c.px_per_minute}px; --epg-row: ${c.row_height}px; --epg-chan: ${c.channel_width}px; }
-        ha-card { overflow: hidden; }
-        .scroll {
-          position: relative; overflow: auto; overscroll-behavior: contain;
-          ${c.height ? `max-height: ${c.height};` : ""}
-          scrollbar-width: thin;
-        }
-        .grid { position: relative; }
+        :host { display: block; --epg-px: ${c.px_per_minute}px; --epg-row: ${c.row_height}px; --epg-chan: ${c.channel_width}px;
+          --epg-btn: color-mix(in srgb, var(--primary-text-color) 5%, transparent);
+          --epg-on: color-mix(in srgb, var(--primary-color) 12%, transparent);
+          --epg-on-line: color-mix(in srgb, var(--primary-color) 55%, transparent); }
+        ha-card { overflow: hidden; transition: none; }
+        .scroll { position: relative; overflow: auto; overscroll-behavior: contain; scrollbar-width: thin; scrollbar-color: var(--divider-color) transparent;
+          ${c.height ? `max-height: ${c.height};` : ""} }
+        .grid { position: relative; min-width: 100%; }
         .ruler, .row { display: flex; }
-        .ruler {
-          position: sticky; top: 0; z-index: 3; height: 28px;
-          background: var(--card-background-color, var(--ha-card-background, #fff));
-          border-bottom: 1px solid var(--divider-color);
-        }
-        .corner, .chan {
-          position: sticky; left: 0; z-index: 2; flex: 0 0 var(--epg-chan); width: var(--epg-chan);
-          background: var(--card-background-color, var(--ha-card-background, #fff));
-          border-right: 1px solid var(--divider-color); box-sizing: border-box;
-        }
-        .corner { z-index: 4; display: flex; align-items: center; justify-content: center;
-          font-size: 12px; font-weight: 600; color: var(--secondary-text-color); }
+        .ruler { position: sticky; top: 0; z-index: 3; height: 28px;
+          background: var(--ha-card-background, var(--card-background-color));
+          border-bottom: 1px solid var(--divider-color); }
+        .corner, .chan { position: sticky; left: 0; z-index: 2; flex: 0 0 var(--epg-chan); width: var(--epg-chan);
+          box-sizing: border-box; background: var(--ha-card-background, var(--card-background-color));
+          border-right: 1px solid var(--divider-color); }
+        .corner { z-index: 4; display: flex; align-items: center; padding-left: 14px;
+          font-size: var(--card-secondary-font-size, 12px); color: var(--secondary-text-color); }
         .track { position: relative; flex: 0 0 auto; }
         .tick { position: absolute; top: 0; height: 100%; padding-left: 6px; box-sizing: border-box;
-          border-left: 1px solid var(--divider-color); font-size: 12px; line-height: 28px;
-          color: var(--secondary-text-color); white-space: nowrap; }
+          border-left: 1px solid var(--divider-color); line-height: 28px; white-space: nowrap;
+          font-size: var(--card-secondary-font-size, 12px); color: var(--secondary-text-color); font-variant-numeric: tabular-nums; }
         .row { height: var(--epg-row); border-bottom: 1px solid var(--divider-color); }
-        .row.watching .chan { box-shadow: inset 4px 0 0 var(--primary-color); }
-        .chan { display: flex; align-items: center; justify-content: center; padding: 6px; cursor: pointer; }
-        .chan img { max-width: 100%; max-height: 100%; object-fit: contain; }
-        .chan span { font-size: 12px; font-weight: 600; text-align: center; line-height: 1.2;
-          color: var(--primary-text-color); overflow: hidden; }
-        .prog {
-          position: absolute; top: 3px; bottom: 3px; box-sizing: border-box; padding: 5px 8px;
-          border-radius: 6px; overflow: hidden; cursor: pointer;
-          background: var(--secondary-background-color, rgba(127,127,127,.12));
-          border: 1px solid transparent; color: var(--primary-text-color);
-        }
-        .prog:hover { border-color: var(--primary-color); }
-        .prog.past { opacity: .45; }
-        .prog.live { background: rgba(var(--rgb-primary-color, 3,169,244), .16); }
-        .prog.selected { border-color: var(--primary-color); }
-        .prog .t { font-size: 13px; font-weight: 600; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-        .prog .s { font-size: 11px; color: var(--secondary-text-color); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-        .prog .bar { position: absolute; left: 0; bottom: 0; height: 3px; background: var(--primary-color); }
-        .now { position: absolute; top: 0; bottom: 0; width: 2px; margin-left: -1px; z-index: 1;
-          background: var(--error-color, #db4437); pointer-events: none; }
-        .now::before { content: ""; position: absolute; top: 22px; left: -4px; width: 10px; height: 10px;
-          border-radius: 50%; background: inherit; }
-        .msg { padding: 16px; color: var(--secondary-text-color); }
-        .note { font-size: 12px; color: var(--secondary-text-color); padding: 0 16px; }
-        .note:not(:empty) { padding: 8px 16px; }
-        .detail { display: none; gap: 12px; padding: 12px 16px; border-top: 1px solid var(--divider-color); align-items: center; }
-        .detail.open { display: flex; }
-        .detail img { width: 112px; aspect-ratio: 16/9; object-fit: cover; border-radius: 6px; flex: 0 0 auto; background: var(--secondary-background-color); }
-        .detail .info { flex: 1 1 auto; min-width: 0; }
-        .detail .dt { font-weight: 600; }
-        .detail .ds, .detail .dm { font-size: 13px; color: var(--secondary-text-color); }
-        .detail button {
-          flex: 0 0 auto; border: 0; border-radius: 18px; padding: 8px 16px; cursor: pointer;
-          background: var(--primary-color); color: var(--text-primary-color, #fff); font: inherit; font-weight: 600;
+        .row:last-of-type { border-bottom: 0; }
+        .chan { display: flex; align-items: center; justify-content: center; padding: 8px 10px; cursor: pointer; }
+        .chan::before { content: ""; position: absolute; inset: 0; background: transparent; pointer-events: none; }
+        .row.watching .chan::before { background: var(--epg-on); }
+        .chan img { position: relative; max-width: 100%; max-height: 100%; object-fit: contain; }
+        .chan .logo { position: relative; display: block; width: 100%; height: 100%; background: var(--primary-text-color);
+          -webkit-mask: var(--ico) center / contain no-repeat; mask: var(--ico) center / contain no-repeat; }
+        .chan span { position: relative; font-size: var(--card-secondary-font-size, 12px); font-weight: 500; text-align: center;
+          line-height: 1.2; color: var(--primary-text-color); overflow: hidden; }
+        /* Three steps through time: past sinks into the card, on now lifts out, upcoming is an outline.
+           Primary is kept for what the TV is playing and what you've tapped. */
+        .prog { position: absolute; top: 4px; bottom: 4px; box-sizing: border-box; padding: 6px 10px;
+          border-radius: 10px; overflow: clip; cursor: pointer; background: transparent;
+          border: 1px solid var(--divider-color); color: var(--primary-text-color); }
+        .prog.past { background: color-mix(in srgb, #000 22%, transparent); border-color: transparent; }
+        .prog.past .t, .prog.past .s { color: var(--secondary-text-color); }
+        .prog.live { background: color-mix(in srgb, var(--primary-text-color) 10%, transparent); }
+        .prog.playing, .prog.selected { background: var(--epg-on); border-color: var(--epg-on-line); }
+        /* The label sticks just right of the channel column, so a programme that began off screen still shows its name. */
+        .lbl { position: sticky; left: calc(var(--epg-chan) + 10px); display: inline-block; max-width: 100%; vertical-align: top; }
+        .prog .t { font-size: var(--card-primary-font-size, 14px); font-weight: 500; line-height: 20px;
+          white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+        .prog .s { font-size: var(--card-secondary-font-size, 12px); line-height: 16px; color: var(--secondary-text-color);
+          white-space: nowrap; overflow: hidden; text-overflow: ellipsis; font-variant-numeric: tabular-nums; }
+        .prog.narrow { padding: 6px; }
+        .prog.narrow .s { display: none; }
+        .bar { position: absolute; left: 0; right: 0; bottom: 0; height: 2px; background: var(--primary-color);
+          transform-origin: left; transform: scaleX(0); }
+        .prog:not(.live) .bar { display: none; }
+        .now { position: absolute; top: 0; bottom: 0; left: 0; width: 2px; margin-left: -1px; z-index: 1;
+          background: var(--primary-color); pointer-events: none; will-change: transform; }
+        .note { padding: 12px 14px; font-size: var(--card-secondary-font-size, 12px); color: var(--secondary-text-color); }
+        .note:empty { display: none; }
+        .detail { display: grid; grid-template-rows: 0fr; transition: grid-template-rows 0.2s ${EASE}; }
+        .detail.open { grid-template-rows: 1fr; }
+        .detail > div { overflow: hidden; }
+        .dwrap { overflow: hidden; transition: height 0.2s ${EASE}; }
+        .dbody { padding: 12px 14px; border-top: 1px solid var(--divider-color); }
+        .dhead { display: flex; gap: 12px; align-items: center; }
+        .syn { margin-top: 8px; font-size: var(--card-secondary-font-size, 12px); line-height: 17px;
+          color: var(--secondary-text-color); display: -webkit-box; -webkit-line-clamp: 4; -webkit-box-orient: vertical;
+          overflow: hidden; transition: opacity 0.2s ${EASE}; }
+        .syn:empty { display: none; }
+        .info { flex: 1 1 auto; min-width: 0; }
+        .dt { font-size: var(--card-primary-font-size, 14px); font-weight: 500; color: var(--primary-text-color);
+          white-space: nowrap; overflow: hidden;
+          mask-image: linear-gradient(90deg, #000 calc(100% - 16px), transparent); -webkit-mask-image: linear-gradient(90deg, #000 calc(100% - 16px), transparent); }
+        .dt span { display: inline-block; }
+        .dt.drift span { animation: drift var(--drift-s, 8s) ease-in-out infinite alternate; }
+        @keyframes drift { 0%, 15% { transform: translateX(0); } 85%, 100% { transform: translateX(var(--drift, 0px)); } }
+        .ds, .dm { font-size: var(--card-secondary-font-size, 12px); color: var(--secondary-text-color);
+          white-space: nowrap; overflow: hidden; text-overflow: ellipsis; font-variant-numeric: tabular-nums; }
+        .btn { position: relative; flex: 0 0 auto; height: 34px; padding: 0 14px; border-radius: 10px; cursor: pointer;
+          background: var(--epg-btn); border: 1px solid var(--divider-color); color: var(--primary-text-color);
+          font: inherit; font-size: var(--card-secondary-font-size, 12px); font-weight: 500;
+          display: inline-flex; align-items: center; gap: 6px; }
+        .btn::after { content: ""; position: absolute; inset: -5px -2px; }
+        .btn ha-icon { --mdc-icon-size: 15px; }
+        .ok { animation: ok 0.48s ease-out; }
+        .err { animation: err 1.6s ease-out; }
+        @keyframes ok { 0% { background: var(--epg-btn); } 17% { background: var(--epg-on); border-color: var(--epg-on-line); } 100% { background: var(--epg-btn); } }
+        @keyframes err { 0%, 70% { background: color-mix(in srgb, var(--error-color) 14%, transparent); border-color: color-mix(in srgb, var(--error-color) 55%, transparent); } }
+        .chan.ok, .chan.err { animation-name: none; }
+        .chan.ok::before { animation: okcell 0.48s ease-out; }
+        .chan.err::before { animation: errcell 1.6s ease-out; }
+        @keyframes okcell { 17% { background: var(--epg-on); } }
+        @keyframes errcell { 0%, 70% { background: color-mix(in srgb, var(--error-color) 14%, transparent); } }
+        @media (prefers-reduced-motion: reduce) {
+          .detail, .dwrap, .syn { transition: none; }
+          .dt.drift span { animation: none; }
         }
       </style>
       <ha-card>
-        <div class="scroll"><div class="msg">Loading guide\u2026</div></div>
+        <div class="scroll"></div>
         <div class="note"></div>
-        <div class="detail"></div>
+        <div class="detail"><div class="dwrap"><div class="dbody"></div></div></div>
       </ha-card>`;
-    this._noteEl = this.shadowRoot.querySelector(".note");
     this._scrollEl = this.shadowRoot.querySelector(".scroll");
+    this._noteEl = this.shadowRoot.querySelector(".note");
     this._detailEl = this.shadowRoot.querySelector(".detail");
+    this._dbodyEl = this.shadowRoot.querySelector(".dbody");
     this._scrollEl.addEventListener("click", (e) => this._onClick(e));
-    this._detailEl.addEventListener("click", (e) => {
-      if (e.target.closest("button")) this._watch(this._selected?.channel);
+    this._dbodyEl.addEventListener("click", (e) => {
+      const b = e.target.closest(".btn");
+      if (b && this._selected) this._watch(this._selected.channel, b);
     });
+    this._rows = new Map();
+    this._skeleton();
   }
 
   _x(t) {
-    return ((t - this._data.start) / MIN) * this._config.px_per_minute;
+    return ((t - this._origin) / MIN) * this._config.px_per_minute;
   }
 
   _fmt(t) {
@@ -236,170 +280,319 @@ class FreeviewEpgCard extends HTMLElement {
     });
   }
 
-  _renderGrid(rescroll) {
-    if (!this._scrollEl) return;
-    if (this._error) {
-      this._scrollEl.innerHTML = `<div class="msg">${esc(this._error)}</div>`;
-      return;
-    }
-    const d = this._data;
-    const now = Date.now() / 1000;
-    const width = this._x(d.end);
-    const keepLeft = this._scrollEl.scrollLeft;
-    const keepTop = this._scrollEl.scrollTop;
+  // The empty layout at full size, so nothing jumps when the data arrives.
+  _skeleton() {
+    const names = this._channels.length ? this._channels.map((c) => c.name) : [];
+    const { start, end } = this._window();
+    this._buildGrid(names, start, end);
+  }
 
-    let ticks = "";
-    for (let t = d.start; t < d.end; t += 30 * MIN) {
-      ticks += `<div class="tick" style="left:${this._x(t)}px;width:${30 * this._config.px_per_minute}px">${this._fmt(t)}</div>`;
-    }
-
-    const rows = d.channels
-      .map((ch, ci) => {
-        const cfg = this._channelConfig(ch.title);
-        const label = cfg.logo
-          ? `<img src="${esc(cfg.logo)}" alt="${esc(ch.title)}" title="${esc(ch.title)}">`
-          : `<span>${esc(cfg.label || ch.title)}</span>`;
-        const progs = ch.events
-          .filter((ev) => this._config.show_past || ev.end > now)
-          .map((ev, ei) => {
-            const left = Math.max(0, this._x(ev.start));
-            const right = Math.min(width, this._x(ev.end));
-            const w = right - left;
-            if (w <= 0) return "";
-            const live = ev.start <= now && ev.end > now;
-            const cls = live ? "live" : ev.end <= now ? "past" : "";
-            const pct = live ? ((now - ev.start) / (ev.end - ev.start)) * 100 : 0;
-            const sub = cleanSub(ev);
-            return `<div class="prog ${cls}" data-c="${ci}" data-e="${ei}" style="left:${left}px;width:${w - 2}px"
-                      title="${esc(this._fmt(ev.start))}\u2013${esc(this._fmt(ev.end))} ${esc(ev.title)}">
-                      <div class="t">${esc(ev.title)}</div>
-                      ${w > 70 ? `<div class="s">${esc(this._fmt(ev.start))}${sub ? " \u00b7 " + esc(sub) : ""}</div>` : ""}
-                      ${live ? `<div class="bar" style="width:${pct}%"></div>` : ""}
-                    </div>`;
-          })
-          .join("");
-        return `<div class="row" data-title="${esc(ch.title.toLowerCase())}">
-                  <div class="chan" data-c="${ci}" title="Watch ${esc(ch.title)}">${label}</div>
-                  <div class="track" style="width:${width}px">${progs}</div>
-                </div>`;
-      })
-      .join("");
-
-    const missing = this._channels
-      .filter((c) => !d.channels.some((ch) => ch.title.toLowerCase() === c.name.toLowerCase()))
-      .map((c) => c.name);
-
+  _buildGrid(titles, start, end) {
+    this._width = this._x(end);
     this._scrollEl.innerHTML = `
-      <div class="grid" style="width:calc(var(--epg-chan) + ${width}px)">
-        <div class="ruler"><div class="corner">${esc(this._dayLabel())}</div><div class="track" style="width:${width}px">${ticks}</div></div>
-        ${rows || `<div class="msg">No programmes found for this region and channel list.</div>`}
+      <div class="grid" style="width:calc(var(--epg-chan) + ${this._width}px)">
+        <div class="ruler"><div class="corner">${esc(this._dayLabel())}</div><div class="track"></div></div>
+        <div class="rows"></div>
         <div class="now"></div>
       </div>`;
-    this._noteEl.innerHTML = missing.length
-      ? `Not in the guide for region ${esc(this._config.nid)}: ${missing.map(esc).join(", ")}`
-      : "";
+    this._gridEl = this._scrollEl.querySelector(".grid");
+    this._rulerEl = this._scrollEl.querySelector(".ruler .track");
+    this._rowsEl = this._scrollEl.querySelector(".rows");
+    this._nowEl = this._scrollEl.querySelector(".now");
+    this._rows = new Map();
+    this._ticksEnd = start;
+    this._extend(end);
+    titles.forEach((t) => this._row(t));
+    this._updateNow();
+  }
 
+  // Grow the timeline to the right without touching what's already drawn.
+  _extend(end) {
+    this._width = Math.max(this._width, this._x(end));
+    this._gridEl.style.width = `calc(var(--epg-chan) + ${this._width}px)`;
+    this._rulerEl.style.width = `${this._width}px`;
+    let html = "";
+    for (let t = this._ticksEnd; t < end; t += 30 * MIN) {
+      html += `<div class="tick" style="left:${this._x(t)}px;width:${30 * this._config.px_per_minute}px">${this._fmt(t)}</div>`;
+    }
+    this._rulerEl.insertAdjacentHTML("beforeend", html);
+    this._ticksEnd = Math.max(this._ticksEnd, end);
+    this._rows.forEach((r) => (r.track.style.width = `${this._width}px`));
+  }
+
+  _row(title) {
+    const key = title.toLowerCase();
+    let r = this._rows.get(key);
+    if (r) return r;
+    const cfg = this._channelConfig(title);
+    const el = document.createElement("div");
+    el.className = "row";
+    el.dataset.key = key;
+    el.innerHTML = `<div class="chan" title="Watch ${esc(title)}">${this._logo(cfg, title)}</div><div class="track" style="width:${this._width}px"></div>`;
+    this._rowsEl.appendChild(el);
+    r = { el, track: el.querySelector(".track"), sig: "", events: [], title };
+    this._rows.set(key, r);
+    return r;
+  }
+
+  /* White logos on a transparent background are tinted with the text colour, like the media card's
+     app icons, so they follow the theme. Colour logos are shown as they are. */
+  _logo(cfg, title) {
+    if (!cfg.logo) return `<span>${esc(cfg.label || title)}</span>`;
+    const info = cfg.tint === false ? { mono: false } : logoInfo(cfg.logo, () => this._relogo());
+    return info.mono
+      ? `<span class="logo" role="img" aria-label="${esc(title)}" style="--ico:url('${esc(cfg.logo)}')"></span>`
+      : `<img src="${esc(cfg.logo)}" alt="${esc(title)}">`;
+  }
+
+  _relogo() {
+    this._rows.forEach((r) => {
+      const chan = r.el.querySelector(".chan");
+      const html = this._logo(this._channelConfig(r.title), r.title);
+      if (chan && chan.innerHTML !== html) chan.innerHTML = html;
+    });
+  }
+
+  // Update only the rows whose programmes changed.
+  _patch() {
+    const d = this._data;
+    this._extend(d.end);
+    this._setNote("");
+    const seen = new Set();
+    d.channels.forEach((ch) => {
+      const r = this._row(ch.title);
+      r.title = ch.title;
+      seen.add(ch.title.toLowerCase());
+      const events = ch.events.filter((ev) => ev.end > this._origin);
+      const sig = events.map((ev) => `${ev.start}|${ev.end}|${ev.title}`).join(";");
+      if (sig === r.sig) return;
+      r.sig = sig;
+      r.events = events;
+      r.track.innerHTML = events
+        .map((ev, i) => {
+          const left = Math.max(0, this._x(ev.start));
+          const w = this._x(ev.end) - left;
+          if (w <= 0) return "";
+          const sub = cleanSub(ev);
+          return `<div class="prog${w < 90 ? " narrow" : ""}" data-i="${i}" style="left:${left}px;width:${w - 3}px">
+              <div class="lbl"><div class="t">${esc(ev.title)}</div>
+              <div class="s">${esc(this._fmt(ev.start))}${sub ? " \u00b7 " + esc(sub) : ""}</div></div>
+              <div class="bar"></div></div>`;
+        })
+        .join("");
+    });
+    const missing = this._channels.filter((c) => !seen.has(c.name.toLowerCase())).map((c) => c.name);
+    missing.forEach((m) => this._rows.get(m.toLowerCase())?.el.remove());
+    if (missing.length) this._setNote(`Not in the guide for this region: ${missing.map(esc).join(", ")}`);
+    this._lastNow = 0;
     this._updateNow();
     this._markWatching();
-    if (rescroll || !this._scrolled) {
-      this._scrolled = false;
-      this._scrollToNow();
-    } else {
-      this._scrollEl.scrollLeft = keepLeft;
-      this._scrollEl.scrollTop = keepTop;
-    }
+    if (!this._scrolled) this._scrollToNow();
+  }
+
+  _setNote(text) {
+    this._noteEl.innerHTML = text;
   }
 
   _dayLabel() {
     return new Date().toLocaleDateString(this._hass?.locale?.language || "en-GB", { weekday: "short" });
   }
 
+  // Runs every 30 seconds: moves the now line and progress bars with transforms, and flips classes.
   _updateNow() {
-    if (!this._data || !this._scrollEl) return;
+    if (!this._nowEl) return;
     const now = Date.now() / 1000;
-    if (now > this._data.end - 30 * MIN) return this._load(); // slide the window forward
-    const line = this._scrollEl.querySelector(".now");
-    if (line) line.style.left = `calc(var(--epg-chan) + ${this._x(now)}px)`;
-    // Refresh live/past state cheaply by re-rendering when a programme boundary passes.
-    const last = this._lastNow;
-    this._lastNow = now;
-    const boundary =
-      last && this._data.channels.some((ch) => ch.events.some((ev) => ev.end > last && ev.end <= now));
-    if (boundary) this._renderGrid(false);
-    else
-      this._scrollEl.querySelectorAll(".prog.live").forEach((el) => {
-        const ev = this._data.channels[el.dataset.c]?.events[el.dataset.e];
-        const bar = el.querySelector(".bar");
-        if (ev && bar) bar.style.width = `${((now - ev.start) / (ev.end - ev.start)) * 100}%`;
+    this._nowEl.style.transform = `translateX(calc(var(--epg-chan) + ${this._x(now)}px))`;
+    if (this._data && now > this._data.end - 30 * MIN) this._load();
+    const watching = this._watchingKey();
+    this._rows.forEach((r, key) => {
+      r.track.querySelectorAll(".prog").forEach((el) => {
+        const ev = r.events[el.dataset.i];
+        if (!ev) return;
+        const live = ev.start <= now && ev.end > now;
+        el.classList.toggle("live", live);
+        el.classList.toggle("past", ev.end <= now);
+        el.classList.toggle("playing", live && this._isWatching(key, watching));
+        if (live) el.querySelector(".bar").style.transform = `scaleX(${(now - ev.start) / (ev.end - ev.start)})`;
       });
+    });
   }
 
-  _scrollToNow() {
-    if (!this._data || !this._scrollEl || this._scrollEl.clientWidth === 0) return;
-    const now = Date.now() / 1000;
-    // Put "now" a quarter of the way in, so the current programme's start is visible.
-    const visible = this._scrollEl.clientWidth - this._config.channel_width;
-    this._scrollEl.scrollLeft = Math.max(0, this._x(now) - visible * 0.25);
-    this._scrolled = true;
+  _isWatching(key, watching) {
+    if (!watching) return false;
+    const cfg = this._channelConfig(key);
+    return watching === key || watching === String(cfg.media_content_id || "").toLowerCase();
   }
 
   _markWatching() {
-    if (!this._scrollEl) return;
-    const key = this._watchingKey();
-    this._scrollEl.querySelectorAll(".row").forEach((row) => {
-      const cfg = this._channelConfig(row.dataset.title);
-      const ids = [row.dataset.title, (cfg.media_content_id || "").toLowerCase()];
-      row.classList.toggle("watching", !!key && ids.includes(key));
-    });
+    const watching = this._watchingKey();
+    this._rows.forEach((r, key) => r.el.classList.toggle("watching", this._isWatching(key, watching)));
+    this._updateNowClassesOnly();
+  }
+
+  _updateNowClassesOnly() {
+    const now = Date.now() / 1000;
+    const watching = this._watchingKey();
+    this._rows.forEach((r, key) =>
+      r.track.querySelectorAll(".prog.live").forEach((el) =>
+        el.classList.toggle("playing", this._isWatching(key, watching))
+      )
+    );
+  }
+
+  _scrollToNow() {
+    if (!this._scrollEl || this._scrollEl.clientWidth === 0) return;
+    const now = Date.now() / 1000;
+    const visible = this._scrollEl.clientWidth - this._config.channel_width;
+    this._scrollEl.scrollLeft = Math.max(0, this._x(now) - visible * 0.25);
+    this._scrolled = true;
   }
 
   /* ---------- interaction ---------- */
 
   _onClick(e) {
     const chan = e.target.closest(".chan");
-    if (chan) return this._watch(this._data.channels[chan.dataset.c]);
+    const row = e.target.closest(".row");
+    if (!row) return;
+    const r = this._rows.get(row.dataset.key);
+    if (chan) return this._watch(r, chan);
     const prog = e.target.closest(".prog");
     if (!prog) return;
-    const ch = this._data.channels[prog.dataset.c];
-    const ev = ch.events[prog.dataset.e];
+    const ev = r.events[prog.dataset.i];
     this._scrollEl.querySelectorAll(".prog.selected").forEach((el) => el.classList.remove("selected"));
+    if (this._selected?.event === ev) {
+      this._selected = null;
+      this._detailEl.classList.remove("open");
+      return;
+    }
     prog.classList.add("selected");
-    this._selected = { channel: ch, event: ev };
+    this._selected = { channel: r, event: ev };
+    this._showDetail(r, ev);
+  }
+
+  _showDetail(r, ev) {
     const now = Date.now() / 1000;
     const live = ev.start <= now && ev.end > now;
     const sub = cleanSub(ev);
-    this._detailEl.innerHTML = `
-      ${ev.image ? `<img src="${esc(ev.image)}" alt="" onerror="this.remove()">` : ""}
-      <div class="info">
-        <div class="dt">${esc(ev.title)}</div>
-        ${sub ? `<div class="ds">${esc(sub)}</div>` : ""}
-        <div class="dm">${esc(ch.title)} \u00b7 ${esc(this._fmt(ev.start))}\u2013${esc(this._fmt(ev.end))}${live ? " \u00b7 on now" : ""}</div>
+    const name = this._channelConfig(r.title).label || r.title;
+    const wrap = this._dbodyEl.parentElement;
+    const before = this._detailEl.classList.contains("open") ? wrap.offsetHeight : null;
+    this._dbodyEl.innerHTML = `
+      <div class="dhead">
+        <div class="info">
+          <div class="dt"><span>${esc(ev.title)}</span></div>
+          ${sub ? `<div class="ds">${esc(sub)}</div>` : ""}
+          <div class="dm">${esc(name)} \u00b7 ${esc(this._fmt(ev.start))}\u2013${esc(this._fmt(ev.end))}</div>
+        </div>
+        ${this._config.entity ? `<button class="btn"><ha-icon icon="mdi:television-play"></ha-icon>${live ? "Watch now" : "Go to channel"}</button>` : ""}
       </div>
-      ${this._config.entity ? `<button>${live ? "Watch now" : "Go to channel"}</button>` : ""}`;
+      <div class="syn"></div>`;
     this._detailEl.classList.add("open");
+    if (before !== null) this._glide(wrap, before);
+    requestAnimationFrame(() => {
+      const dt = this._dbodyEl.querySelector(".dt");
+      const span = dt?.firstElementChild;
+      if (!span) return;
+      const over = span.scrollWidth - dt.clientWidth + 16;
+      dt.classList.toggle("drift", over > 0);
+      dt.style.setProperty("--drift", `${-Math.max(0, over)}px`);
+      dt.style.setProperty("--drift-s", `${Math.max(4, over / 25)}s`);
+    });
+    this._loadSynopsis(r, ev);
   }
 
-  _watch(ch) {
-    if (!ch || !this._config.entity || !this._hass) return;
-    const cfg = this._channelConfig(ch.title);
+  // Descriptions come from Home Assistant, which keeps them once fetched.
+  async _loadSynopsis(r, ev) {
+    const key = `${r.title}|${ev.start}`;
+    const cache = (this._synopses ||= new Map());
+    let text = cache.get(key);
+    if (text === undefined) {
+      try {
+        const msg = { type: "freeview_epg/synopsis", channel: r.title, start: ev.start };
+        if (this._config.nid) msg.nid = Number(this._config.nid);
+        text = (await this._hass.callWS(msg)).synopsis || "";
+      } catch (err) {
+        text = "";
+      }
+      cache.set(key, text);
+    }
+    if (this._selected?.event !== ev || !text) return;
+    const el = this._dbodyEl.querySelector(".syn");
+    if (!el) return;
+    const wrap = this._dbodyEl.parentElement;
+    const before = wrap.offsetHeight;
+    el.textContent = text;
+    this._glide(wrap, before);
+  }
+
+  // Size changes glide (0.2 s), as the design standard asks.
+  _glide(el, from) {
+    const to = el.scrollHeight;
+    if (Math.abs(to - from) < 2 || matchMedia("(prefers-reduced-motion: reduce)").matches) return;
+    el.style.height = `${from}px`;
+    void el.offsetHeight;
+    el.style.height = `${to}px`;
+    clearTimeout(this._glideTimer);
+    this._glideTimer = setTimeout(() => (el.style.height = ""), 220);
+  }
+
+  async _watch(r, el) {
+    if (!r || !this._config.entity || !this._hass) return;
+    const cfg = this._channelConfig(r.title);
     const data = cfg.action_data || {
       entity_id: this._config.entity,
-      media_content_id: cfg.media_content_id || ch.title,
+      media_content_id: cfg.media_content_id || r.title,
       media_content_type: this._config.media_content_type,
     };
     const [domain, service] = (cfg.action || "media_player.play_media").split(".");
-    this._hass.callService(domain, service, data);
-    this.dispatchEvent(
-      new CustomEvent("hass-notification", {
-        detail: { message: `Switching to ${ch.title}` },
-        bubbles: true,
-        composed: true,
-      })
-    );
+    const flash = (cls) => {
+      el.classList.remove("ok", "err");
+      void el.offsetWidth;
+      el.classList.add(cls);
+    };
+    try {
+      await this._hass.callService(domain, service, data);
+      flash("ok");
+    } catch (err) {
+      flash("err");
+    }
   }
 }
 
-// Freeview often puts the broadcast date in the subtitle ("Evening News: 05/12/2026"); drop it.
+const LOGOS = new Map();
+function logoInfo(url, done) {
+  if (LOGOS.has(url)) return LOGOS.get(url);
+  const info = { mono: false };
+  LOGOS.set(url, info);
+  const img = new Image();
+  img.crossOrigin = "anonymous";
+  img.onload = () => {
+    try {
+      const w = 64, h = Math.max(1, Math.round((64 * img.naturalHeight) / img.naturalWidth));
+      const cv = document.createElement("canvas");
+      cv.width = w;
+      cv.height = h;
+      const cx = cv.getContext("2d");
+      cx.drawImage(img, 0, 0, w, h);
+      const d = cx.getImageData(0, 0, w, h).data;
+      let seen = 0, clear = 0, colour = 0;
+      for (let i = 0; i < d.length; i += 4) {
+        if (d[i + 3] < 128) { clear++; continue; }
+        seen++;
+        const mx = Math.max(d[i], d[i + 1], d[i + 2]), mn = Math.min(d[i], d[i + 1], d[i + 2]);
+        if (mx - mn > 40 || mx < 160) colour++;
+      }
+      info.mono = seen > 0 && clear > 0 && colour / seen < 0.05;
+    } catch (e) {
+      // Another origin without CORS: show the image as it is.
+    }
+    if (info.mono) done();
+  };
+  img.src = url;
+  return info;
+}
+
+// Freeview often puts the broadcast date in the subtitle ("Late News: 27/12/2026"); drop it.
 function cleanSub(ev) {
   const sub = String(ev.subtitle || "").replace(/(:\s*)?\d{2}\/\d{2}\/\d{4}$/, "").trim();
   return sub && sub !== ev.title ? sub : "";

@@ -1,13 +1,19 @@
 {
   "domain": "freeview_epg",
   "name": "Freeview EPG",
-  "version": "1.0.0",
+  "version": "1.1.0",
   "documentation": "https://github.com/chrisgamblen/ha_freeview_epg",
   "issue_tracker": "https://github.com/chrisgamblen/ha_freeview_epg/issues",
-  "codeowners": ["@chrisgamblen"],
+  "codeowners": [
+    "@chrisgamblen"
+  ],
   "config_flow": true,
   "single_config_entry": true,
-  "dependencies": ["http", "frontend"],
+  "dependencies": [
+    "http",
+    "frontend",
+    "websocket_api"
+  ],
   "integration_type": "service",
   "iot_class": "cloud_polling",
   "requirements": []

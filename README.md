@@ -2,12 +2,18 @@
 
 A scrollable UK Freeview TV guide card for your dashboard. It opens at the current time and lets you tap a channel to switch your TV to it.
 
-- **Card** (`custom:freeview-epg-card`): a grid of channels against time that opens scrolled to now, with a red now line, progress bars on what's on, and past programmes dimmed. The row for the channel your TV is on is marked.
+- **Card** (`custom:freeview-epg-card`): a grid of channels against time that opens scrolled to now. It uses your theme's colours throughout.
+  - Finished programmes sit back in a darker shade, what's on now has a light fill and a progress bar, and what's coming up is outlined.
+  - The channel your TV is on is marked in the theme's primary colour.
   - Tap a channel logo to switch the TV to it.
-  - Tap a programme to see its details, then tap **Watch now** or **Go to channel** to switch.
-- **Integration** (`freeview_epg`): fetches the guide from Freeview in Home Assistant and serves a trimmed copy at `/api/freeview_epg`, so you don't need a separate Lovelace resource.
+  - Tap a programme to see its description and times, then tap **Watch now** or **Go to channel** to switch.
+  - White logos on a transparent background are tinted with the theme's text colour. Colour logos are shown as they are.
+- **Integration** (`freeview_epg`): keeps your region's guide up to date in Home Assistant, so the card opens instantly.
+  - It fetches today and tomorrow every 4 hours and just after midnight, and saves them to disk. After a restart, or while Freeview is down, the guide carries on from the saved copy.
+  - Cards ask for only their channels and time window over Home Assistant's websocket, which is about 15 KB.
+  - Descriptions are fetched when you tap a programme, and in the background for what's on now and next, then kept.
+  - A **Freeview EPG** sensor shows when the guide last updated and how far ahead it reaches. If Freeview fails for over a day, a repair notice appears under **Settings > System > Repairs**.
   - The Freeview API sends no CORS headers, so a browser can't call it directly.
-  - Each day's guide is about 2 MB. It's cached for 30 minutes and cut down to your channels and time window (about 15 KB) before it reaches the browser.
 
 Guide data comes from [freeview.co.uk](https://www.freeview.co.uk/tv-guide). This project isn't affiliated with Freeview.
 
@@ -20,7 +26,7 @@ Guide data comes from [freeview.co.uk](https://www.freeview.co.uk/tv-guide). Thi
 3. Add `https://github.com/chrisgamblen/ha_freeview_epg` as an **Integration**.
 4. Click **Download** on the Freeview EPG repository.
 5. Restart Home Assistant.
-6. Go to **Settings > Devices & services > Add integration > Freeview EPG**. You can also leave `freeview_epg:` in `configuration.yaml`, which is imported automatically.
+6. Go to **Settings > Devices & services > Add integration > Freeview EPG**. It suggests your region from Home Assistant's location. Enter a postcode to use another region. You can also leave `freeview_epg:` in `configuration.yaml`, which is imported automatically.
 7. Reload your browser. The card is loaded on every dashboard automatically, so you don't need to add a resource. If you added `/local/freeview-epg-card.js` as a resource during a manual install, remove it.
 
 ---
@@ -61,7 +67,6 @@ card:
         next: true
     - type: custom:freeview-epg-card
       entity: media_player.bravia_xr_77a95l
-      nid: 64304
       height: 60vh
       channels:
         - name: BBC ONE EastHD
@@ -88,10 +93,12 @@ The mini-media-player card's default `tap_action` is `more-info`, so you don't n
 
 Under `shortcuts.buttons`, use `type: service`, `id: browser_mod.popup`, and `data: {title: TV guide, initial_style: wide, content: {type: custom:freeview-epg-card, ...}}`. A mini-media-player shortcut can only make a normal service call, which browser_mod runs as a server call. That means the popup opens on every registered browser that has Home Assistant open, unless you add `browser_id: [<this device's browser ID>]`.
 
-## 🗺️ Region (`nid`)
+## 🗺️ Region
 
-Regional channels such as BBC One and ITV1 differ by transmitter region. Find yours by opening
-`https://www.freeview.co.uk/api/get-network-id?postcode=YOURPOSTCODE` and using the `network_id` it returns. For example, East Anglia is `64304` and London is `64257`.
+Regional channels such as BBC One and ITV1 differ by transmitter region. The integration sets your region when you add it, and you can change it under **Settings > Devices & services > Freeview EPG > Configure**, by postcode or by number.
+
+A card can show another region with `nid:`. Find a region's number by opening
+`https://www.freeview.co.uk/api/get-network-id?postcode=YOURPOSTCODE` and using the `network_id` it returns. For example, East Anglia is `64305` and London is `64257`. Other regions are fetched when a card asks for them and kept for 30 minutes.
 
 Channel `name`s must match Freeview's titles exactly, for example `BBC ONE EastHD`, `ITV1 HD` or `5 HD`. On a Sony Bravia these are the same strings that `media_player.play_media` accepts as `media_content_id`, so tapping a channel works without any extra mapping. For other TVs, set `media_content_id` on each channel. If a name isn't in the guide, the card lists it underneath the grid.
 
@@ -99,14 +106,22 @@ Channel `name`s must match Freeview's titles exactly, for example `BBC ONE EastH
 
 | option | default | notes |
 |---|---|---|
-| `nid` | `64304` | Freeview region |
+| `nid` | the integration's region | Freeview region, only to show a different one |
 | `entity` | none | media player to highlight and switch |
-| `channels` | all channels | list of `name` (Freeview title), optional `logo`, `media_content_id` (defaults to `name`), `label` |
+| `channels` | all channels | list of `name` (Freeview title), optional `logo`, `media_content_id` (defaults to `name`), `label`, and `tint: false` to show a white logo as it is |
 | `hours_before` / `hours_after` | `1` / `6` | width of the guide window |
 | `px_per_minute` | `4` | horizontal zoom |
 | `row_height` / `channel_width` | `56` / `96` | px |
 | `height` | none | for example `70vh` to cap the height and scroll vertically |
-| `show_past` | `true` | show programmes that have already finished |
-| `refresh_minutes` | `15` | |
+| `refresh_minutes` | `15` | how often the card asks Home Assistant for the guide (Home Assistant itself updates from Freeview every 4 hours) |
 
 Channels that aren't on the TV tuner, such as HDMI inputs, are left out, because the guide has nothing for them.
+
+## 🧰 For other cards
+
+Other cards and scripts can read the guide over the websocket:
+
+- `freeview_epg/guide` with optional `nid`, `start`, `end` (Unix seconds, up to 48 hours apart) and `channels` (a list of Freeview titles). It returns `{nid, start, end, channels: [{title, service_id, events: [{start, end, title, subtitle}]}]}`.
+- `freeview_epg/synopsis` with `channel`, `start` and optional `nid`. It returns `{synopsis}`.
+
+`GET /api/freeview_epg` with the same parameters still works for cards from version 1.0.0.

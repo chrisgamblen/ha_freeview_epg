@@ -1,4 +1,4 @@
-# Publishes a release when the version in manifest.json has none yet. The same version is in __init__.py and the card.
+# Publishes a release when the version in manifest.json has none yet. The same version is in const.py and the card.
 # The notes are the matching "## vX.Y.Z" section of CHANGELOG.md.
 name: Release
 on:
@@ -17,7 +17,7 @@ jobs:
           GH_TOKEN: ${{ github.token }}
         run: |
           version="v$(jq -r .version custom_components/freeview_epg/manifest.json)"
-          for f in custom_components/freeview_epg/__init__.py custom_components/freeview_epg/frontend/freeview-epg-card.js; do
+          for f in custom_components/freeview_epg/const.py custom_components/freeview_epg/frontend/freeview-epg-card.js; do
             grep -q "VERSION = \"${version#v}\"" "$f" || { echo "$f has a different version"; exit 1; }
           done
           if [ "$version" = v ]; then echo "No version found"; exit 1; fi

@@ -3,11 +3,39 @@
     "step": {
       "user": {
         "title": "Freeview EPG",
-        "description": "Adds a TV guide proxy at /api/freeview_epg and the custom:freeview-epg-card dashboard card. Your Freeview region (nid) and channels are set on the card."
+        "description": "Choose your Freeview region. From your Home Assistant location it looks like {region}. To use another region, enter its postcode, which takes priority over the number.",
+        "data": {
+          "nid": "Region number (nid)",
+          "postcode": "Postcode (optional)"
+        }
       }
+    },
+    "error": {
+      "postcode": "Freeview didn't recognise that postcode."
     },
     "abort": {
       "single_instance_allowed": "Freeview EPG is already set up."
+    }
+  },
+  "options": {
+    "step": {
+      "init": {
+        "title": "Freeview region",
+        "description": "Currently {region}. Enter a postcode to look up another region, or change the number. Cards can still name their own region with `nid:`.",
+        "data": {
+          "nid": "Region number (nid)",
+          "postcode": "Postcode (optional)"
+        }
+      }
+    },
+    "error": {
+      "postcode": "Freeview didn't recognise that postcode."
+    }
+  },
+  "issues": {
+    "fetch_failing": {
+      "title": "Freeview TV guide isn't updating",
+      "description": "Freeview hasn't returned a guide for over a day, so the TV guide is showing saved listings, which will run out. The last error was: {error}\n\nFreeview's guide API is unofficial, so it may have changed. Check the Freeview EPG repository for an update."
     }
   }
 }
