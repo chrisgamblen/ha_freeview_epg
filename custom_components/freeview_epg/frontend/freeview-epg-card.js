@@ -14,7 +14,7 @@
  *     tint: false                          # optional: show this logo as it is
  */
 
-const VERSION = "1.1.4";
+const VERSION = "1.1.5";
 const MIN = 60;
 const EASE = "cubic-bezier(0.2, 0, 0, 1)";
 
@@ -160,9 +160,12 @@ class FreeviewEpgCard extends HTMLElement {
           --epg-btn: color-mix(in srgb, var(--primary-text-color) 5%, transparent);
           --epg-on: color-mix(in srgb, var(--primary-color) 12%, transparent);
           --epg-on-line: color-mix(in srgb, var(--primary-color) 55%, transparent); }
-        ha-card { overflow: hidden; transition: none; }
-        .scroll { position: relative; overflow: auto; overscroll-behavior-x: contain; scrollbar-width: thin; scrollbar-color: var(--divider-color) transparent;
+        /* height caps the whole card. The grid gives up room to the description, so it stays in view. */
+        ha-card { overflow: hidden; transition: none; display: flex; flex-direction: column;
           ${c.height ? `max-height: ${c.height};` : ""} }
+        .scroll { position: relative; flex: 0 1 auto; min-height: calc(var(--epg-row) * 2 + 28px); overflow: auto;
+          overscroll-behavior-x: contain; scrollbar-width: thin; scrollbar-color: var(--divider-color) transparent; }
+        .note, .detail { flex: none; }
         .grid { position: relative; min-width: 100%; }
         .ruler, .row { display: flex; }
         .ruler { position: sticky; top: 0; z-index: 3; height: 28px;
@@ -480,6 +483,7 @@ class FreeviewEpgCard extends HTMLElement {
     prog.classList.add("selected");
     this._selected = { channel: r, event: ev };
     this._showDetail(r, ev);
+    this._keepInView(prog);
   }
 
   _showDetail(r, ev) {
@@ -535,6 +539,20 @@ class FreeviewEpgCard extends HTMLElement {
     const before = wrap.offsetHeight;
     el.textContent = text;
     this._glide(wrap, before);
+  }
+
+  // The grid shrinks as the description opens: keep the tapped programme's row visible.
+  _keepInView(el) {
+    const fix = () => {
+      if (!el.isConnected) return;
+      const box = this._scrollEl.getBoundingClientRect(), r = el.getBoundingClientRect();
+      const top = box.top + 28; // below the sticky time ruler
+      if (r.bottom > box.bottom) this._scrollEl.scrollTop += r.bottom - box.bottom + 4;
+      else if (r.top < top) this._scrollEl.scrollTop -= top - r.top + 4;
+    };
+    requestAnimationFrame(fix);
+    setTimeout(fix, 250);
+    setTimeout(fix, 600);
   }
 
   // Size changes glide (0.2 s), as the design standard asks.

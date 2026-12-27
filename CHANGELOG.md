@@ -1,5 +1,9 @@
 # Changelog
 
+## v1.1.5
+
+- **Description always in view**: `height` now caps the whole card, not just the grid. When you tap a programme, the grid makes room for its description and keeps the programme you tapped in view, so you don't have to scroll to find it
+
 ## v1.1.4
 
 - **Scrolling on phones**: swiping up or down on the guide scrolls the page or popup again when the guide itself has nothing more to scroll

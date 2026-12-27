@@ -112,7 +112,7 @@ Channel `name`s must match Freeview's titles exactly, for example `BBC ONE EastH
 | `hours_before` / `hours_after` | `1` / `6` | width of the guide window |
 | `px_per_minute` | `4` | horizontal zoom |
 | `row_height` / `channel_width` | `56` / `96` | px |
-| `height` | none | for example `70vh` to cap the height and scroll vertically |
+| `height` | none | caps the whole card, for example `70vh`. The grid scrolls inside it and makes room for the description, so the description is always in view |
 | `refresh_minutes` | `15` | how often the card asks Home Assistant for the guide (Home Assistant itself updates from Freeview every 4 hours) |
 
 Channels that aren't on the TV tuner, such as HDMI inputs, are left out, because the guide has nothing for them.
