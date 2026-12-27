@@ -1,5 +1,9 @@
 # Changelog
 
+## v1.1.4
+
+- **Scrolling on phones**: swiping up or down on the guide scrolls the page or popup again when the guide itself has nothing more to scroll
+
 ## v1.1.3
 
 - **Progress meets the now line**: on programmes that began before the guide's left edge, the progress bar now ends at the now line, as it does on every other row

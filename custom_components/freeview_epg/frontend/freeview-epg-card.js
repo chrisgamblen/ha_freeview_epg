@@ -14,7 +14,7 @@
  *     tint: false                          # optional: show this logo as it is
  */
 
-const VERSION = "1.1.3";
+const VERSION = "1.1.4";
 const MIN = 60;
 const EASE = "cubic-bezier(0.2, 0, 0, 1)";
 
@@ -161,7 +161,7 @@ class FreeviewEpgCard extends HTMLElement {
           --epg-on: color-mix(in srgb, var(--primary-color) 12%, transparent);
           --epg-on-line: color-mix(in srgb, var(--primary-color) 55%, transparent); }
         ha-card { overflow: hidden; transition: none; }
-        .scroll { position: relative; overflow: auto; overscroll-behavior: contain; scrollbar-width: thin; scrollbar-color: var(--divider-color) transparent;
+        .scroll { position: relative; overflow: auto; overscroll-behavior-x: contain; scrollbar-width: thin; scrollbar-color: var(--divider-color) transparent;
           ${c.height ? `max-height: ${c.height};` : ""} }
         .grid { position: relative; min-width: 100%; }
         .ruler, .row { display: flex; }
