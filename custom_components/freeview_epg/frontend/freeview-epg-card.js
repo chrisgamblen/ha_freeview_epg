@@ -14,7 +14,7 @@
  *     tint: false                          # optional: show this logo as it is
  */
 
-const VERSION = "1.1.5";
+const VERSION = "1.1.6";
 const MIN = 60;
 const EASE = "cubic-bezier(0.2, 0, 0, 1)";
 
@@ -244,6 +244,11 @@ class FreeviewEpgCard extends HTMLElement {
           display: inline-flex; align-items: center; gap: 6px; }
         .btn::after { content: ""; position: absolute; inset: -5px -2px; }
         .btn ha-icon { --mdc-icon-size: 15px; }
+        /* Green marks the button that starts something (here: switching the TV), as on the Roborock popup.
+           The words stay in the text colour. */
+        .btn.go { --epg-go: color-mix(in srgb, var(--success-color, #4caf50) 70%, var(--secondary-text-color));
+          border-color: color-mix(in srgb, var(--epg-go) 55%, transparent);
+          background: color-mix(in srgb, var(--epg-go) 12%, transparent); }
         .ok { animation: ok 0.48s ease-out; }
         .err { animation: err 1.6s ease-out; }
         @keyframes ok { 0% { background: var(--epg-btn); } 17% { background: var(--epg-on); border-color: var(--epg-on-line); } 100% { background: var(--epg-btn); } }
@@ -500,7 +505,7 @@ class FreeviewEpgCard extends HTMLElement {
           ${sub ? `<div class="ds">${esc(sub)}</div>` : ""}
           <div class="dm">${esc(name)} \u00b7 ${esc(this._fmt(ev.start))}\u2013${esc(this._fmt(ev.end))}</div>
         </div>
-        ${this._config.entity ? `<button class="btn"><ha-icon icon="mdi:television-play"></ha-icon>${live ? "Watch now" : "Go to channel"}</button>` : ""}
+        ${this._config.entity ? `<button class="btn go"><ha-icon icon="mdi:television-play"></ha-icon>${live ? "Watch now" : "Go to channel"}</button>` : ""}
       </div>
       <div class="syn"></div>`;
     this._detailEl.classList.add("open");

@@ -1,5 +1,9 @@
 # Changelog
 
+## v1.1.6
+
+- **Green Watch button**: "Watch now" and "Go to channel" are green, the colour for buttons that start something, as on the Roborock card
+
 ## v1.1.5
 
 - **Description always in view**: `height` now caps the whole card, not just the grid. When you tap a programme, the grid makes room for its description and keeps the programme you tapped in view, so you don't have to scroll to find it
