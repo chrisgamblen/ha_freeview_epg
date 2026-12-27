@@ -12,9 +12,10 @@
  *     logo: /local/images/tv-channels/bbc-one.png   # white logos are tinted with the text colour
  *     media_content_id: BBC ONE EastHD     # optional, defaults to name
  *     tint: false                          # optional: show this logo as it is
+ * close_on_watch: false                    # optional: keep the popup open after switching channel
  */
 
-const VERSION = "1.1.7";
+const VERSION = "1.2.0";
 const MIN = 60;
 const EASE = "cubic-bezier(0.2, 0, 0, 1)";
 
@@ -588,9 +589,18 @@ class FreeviewEpgCard extends HTMLElement {
     try {
       await this._hass.callService(domain, service, data);
       flash("ok");
+      if (this._config.close_on_watch !== false) setTimeout(() => this._closePopup(), 350);
     } catch (err) {
       flash("err");
     }
+  }
+
+  // Once the TV has switched, close the popup the guide sits in, on this device only:
+  // a browser_mod popup (popup-card or browser_mod.popup), or Home Assistant's own more-info dialog.
+  _closePopup() {
+    if (!this.isConnected) return;
+    window.browser_mod?.service?.("close_popup", {});
+    this.dispatchEvent(new CustomEvent("hass-more-info", { detail: { entityId: "" }, bubbles: true, composed: true }));
   }
 }
 

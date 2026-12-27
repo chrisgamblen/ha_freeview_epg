@@ -7,6 +7,7 @@ A scrollable UK Freeview TV guide card for your dashboard. It opens at the curre
   - The channel your TV is on is marked in the theme's primary colour.
   - Tap a channel logo to switch the TV to it.
   - Tap a programme to see its description and times, then tap **Watch now** or **Go to channel** to switch.
+  - Once the TV has switched, the popup the guide is in closes.
   - White logos on a transparent background are tinted with the theme's text colour. Colour logos are shown as they are.
 - **Integration** (`freeview_epg`): keeps your region's guide up to date in Home Assistant, so the card opens instantly.
   - It fetches today and tomorrow every 4 hours and just after midnight, and saves them to disk. After a restart, or while Freeview is down, the guide carries on from the saved copy.
@@ -113,6 +114,7 @@ Channel `name`s must match Freeview's titles exactly, for example `BBC ONE EastH
 | `px_per_minute` | `4` | horizontal zoom |
 | `row_height` / `channel_width` | `56` / `96` | px |
 | `height` | none | caps the whole card, for example `70vh`. The grid scrolls inside it and makes room for the description, so the description is always in view |
+| `close_on_watch` | `true` | after a tap switches the TV, close the popup the guide is in (browser_mod or more-info), on that device only |
 | `refresh_minutes` | `15` | how often the card asks Home Assistant for the guide (Home Assistant itself updates from Freeview every 4 hours) |
 
 Channels that aren't on the TV tuner, such as HDMI inputs, are left out, because the guide has nothing for them.

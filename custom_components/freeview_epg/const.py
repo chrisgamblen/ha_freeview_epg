@@ -2,7 +2,7 @@
 from __future__ import annotations
 
 DOMAIN = "freeview_epg"
-VERSION = "1.1.7"
+VERSION = "1.2.0"
 
 CONF_NID = "nid"
 CONF_REGION = "region"

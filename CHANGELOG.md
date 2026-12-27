@@ -1,5 +1,9 @@
 # Changelog
 
+## v1.2.0
+
+- **Closes after switching**: once the TV has switched channel, from **Watch now**, **Go to channel** or a channel logo, the popup the guide is in closes on that device. Set `close_on_watch: false` to keep it open
+
 ## v1.1.7
 
 - **Same green as the Roborock popup**: the Watch button now uses the theme's success colour as it is, matching the Roborock popup's Clean button
